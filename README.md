@@ -24,6 +24,7 @@ Needs the hosted HTTPS address for offline use. In Safari: page menu beside the 
 
 | File | What it holds |
 | --- | --- |
+| `kit.js` | Common cameras and lenses, which lenses fit which camera, and how a chosen pair changes the settings |
 | `engine.js` | Exposure maths: picks aperture, shutter, ISO and ND from light, subject and gear |
 | `scenes.js` | The 120 situations and search |
 | `app.js`, `style.css`, `index.html` | The interface |

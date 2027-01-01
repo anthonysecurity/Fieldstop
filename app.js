@@ -1,4 +1,5 @@
 import { solve, equivalents, SENSORS, DEFAULT_GEAR, APERTURES, SHUTTERS, ISOS, fmtShutter, fmtAperture, npf, rule500, pixelPitch, depthOfField, nearestAperture, nearestShutter, evOf } from './engine.js';
+import { CAMERAS, LENSES, cameraOf, lensOf, fits, pickCamera, pickLens, fitEq, gearFor, findKit } from './kit.js';
 import { SCENES, CATS, byId, search } from './scenes.js';
 import { LOOKS, SHAPES } from './looks.js';
 
@@ -10,6 +11,8 @@ const save = (k, v) => { try { localStorage.setItem('fs.' + k, JSON.stringify(v)
 const icon = p => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 const I = {
   find: icon('<circle cx="11" cy="11" r="7"/><path d="m16.5 16.5 4 4"/>'), star: icon('<path d="m12 3.5 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.500 9.700l5.900-.8z"/>'),
+  next: icon('<path d="m9.500 5.500 6.500 6.500-6.500 6.500"/>'),
+  tick: icon('<path d="m5 12.500 5 5L19 7"/>'),
   tools: icon('<circle cx="12" cy="13" r="8"/><path d="M12 13V8.500M9.500 2h5M12 2v3"/>'), gear: icon('<rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.500" r="3.700"/><path d="M8 7l1.500-3h5L16 7"/>'),
   back: icon('<path d="m14.500 5-7 7 7 7"/>'), share: icon('<path d="M12 15V3.500m-4 4 4-4 4 4M6 12H5v8.500h14V12h-1"/>'), x: icon('<path d="m6 6 12 12M18 6 6 18"/>'),
   plus: icon('<path d="M12 5v14M5 12h14"/>'), minus: icon('<path d="M5 12h14"/>'), lamp: icon('<path d="M20 14.500A8.500 8.500 0 1 1 9.500 4a7 7 0 0 0 10.500 10.500z"/>'),
@@ -17,7 +20,7 @@ const I = {
 
 // ---------- state ----------
 let gear = { ...DEFAULT_GEAR, ...load('gear', {}) };
-let gearSeen = load('gearSeen', false), saved = load('saved', []).filter(id => byId[id]), red = load('red', false);
+let saved = load('saved', []).filter(id => byId[id]), red = load('red', false);
 let look = LOOKS.find(l => l.id === load('look', 'big')) || LOOKS[0];
 let query = '', dial = null, cur = null, st = null;
 let tool = load('tool', 'stars');
@@ -41,7 +44,7 @@ const inkOn = ev => red ? '#ff8078' : ev > 9.5 ? '#1b1620' : '#fff';
 const skyTop = ev => ev >= 13 ? tone(Math.max(14, ev - .5)) : tone(ev - 1.5), skyLow = ev => ev >= 13 ? tone(16) : tone(ev + 1.2);
 const swatch = ev => `background:linear-gradient(${skyTop(ev)},${skyLow(ev)})`;
 const STARS = [[30, 40], [80, 95], [122, 30], [170, 70], [215, 38], [262, 110], [300, 52], [345, 84], [372, 28], [55, 130], [150, 125], [238, 78], [325, 130], [190, 18], [98, 60]];
-function sky(ev, id, card, cat) { // card headers get darker hills so a white title reads on them
+function sky(ev, id, card, cat, plain) { // card headers get darker hills so a white title reads on them
   const k = card ? [.42, .32, .22] : [.84, .6, .3];
   const sunY = 235 - Math.max(0, Math.min(1, (ev - 9) / 6)) * 165, day = ev >= 9, orb = red ? '#a00' : day ? (ev > 13 ? '#fffbe6' : '#ffe9b0') : '#eef0ff';
   return `<svg viewBox="0 0 400 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="${id}" x2="0" y2="1"><stop stop-color="${skyTop(ev)}"/><stop offset=".8" stop-color="${skyLow(ev)}"/></linearGradient></defs>
@@ -50,7 +53,7 @@ ${day ? `<circle cx="292" cy="${sunY}" r="25" fill="${orb}"/>` : ev > -5 && ev <
 <path fill="${tone(ev, k[0])}" d="M0 212c40-26 66-44 92-40 30 5 44 34 78 26 40-10 58-52 96-46 40 6 60 48 134 40v108H0z"/>
 <path fill="${tone(ev - 1, k[1])}" d="M0 244c60-24 118-16 168 0 62 20 142 2 232-28v84H0z"/>
 <path fill="${tone(ev - 2, k[2])}" d="M0 268c90-22 190-26 400 6v66H0z"/>
-${cat ? `<g fill="${tone(ev - 2, .16)}" color="${tone(ev - 2, .16)}">${red ? SHAPES[cat].replace(/#fff|#ffd98a/g, '#a00') : SHAPES[cat]}</g>${frame()}` : card ? '' : `<g transform="translate(150 6)"><g fill="none" stroke="${tone(ev - 2, .22)}" stroke-width="3" stroke-linecap="round"><path d="m92 226-13 33m13-33v32m0-32 13 33"/></g>
+${cat ? `<g fill="${tone(ev - 2, .16)}" color="${tone(ev - 2, .16)}">${red ? SHAPES[cat].replace(/#fff|#ffd98a/g, '#a00') : SHAPES[cat]}</g>${plain ? '' : frame()}` : card ? '' : `<g transform="translate(150 6)"><g fill="none" stroke="${tone(ev - 2, .22)}" stroke-width="3" stroke-linecap="round"><path d="m92 226-13 33m13-33v32m0-32 13 33"/></g>
 <g fill="${tone(ev - 2, .22)}"><rect x="82" y="212" width="20" height="14" rx="3"/><rect x="101" y="215" width="9" height="8" rx="1"/><circle cx="66" cy="208" r="6.500"/><path d="M57 219q9-7 17 0l2 22-3 19h-5l-2-15-2 15h-5l-3-19z"/></g></g>`}</svg>`;
 }
 // Viewfinder thirds and focus brackets
@@ -65,8 +68,10 @@ const dialName = ev => DIAL.find(d => ev >= d[0])[1];
 
 // ---------- helpers ----------
 const baseEv = s => s.L ? s.L[s.d][1] : s.id === 'fireworks' || s.id === 'lightning-night' ? 0 : s.l === 'w' ? -3 : 7;
-const fresh = s => ({ li: s.d, off: 0, sp: s.sd, tripod: !!s.tri, eq: s.eq, n: null });
-const run = (s, x) => solve(s, { ev: (s.L ? s.L[x.li][1] : 0) + x.off, tripod: x.tripod, eq: x.eq, t: s.sp?.[x.sp][1], n: x.n }, gear);
+const fresh = s => ({ li: s.d, off: 0, sp: s.sd, tripod: !!s.tri, eq: fitEq(gear, s.eq), n: null });
+const run = (s, x) => solve(s, { ev: (s.L ? s.L[x.li][1] : 0) + x.off, tripod: x.tripod, eq: x.eq, t: s.sp?.[x.sp][1], n: x.n }, gearFor(gear, s, x.eq));
+// With a lens chosen, show the number printed on it. Otherwise use full-frame equivalents.
+const mm = eq => `${+(lensOf(gear) ? eq / SENSORS[gear.sensor].crop : eq).toFixed(lensOf(gear) && eq / SENSORS[gear.sensor].crop < 30 ? 1 : 0)} mm`;
 const line = s => { const r = run(s, fresh(s)); return `${fmtAperture(r.n)}  ·  ${r.tLabel || fmtShutter(r.t)}  ·  ISO ${r.iso}`; };
 const starBtn = (s, cls = 'star') => `<button class="${cls}" id="fav-${s.id}" data-a="fav" data-v="${s.id}" aria-pressed="${saved.includes(s.id)}" aria-label="Save ${esc(s.name)}">${I.star}</button>`;
 const rows = l => `<ul class="rows">${l.map(s => `<li><a href="#${s.id}"><i class="sw" style="${swatch(baseEv(s))}"></i><span><b>${esc(s.name)}</b><span>${line(s)}</span></span></a>${starBtn(s)}</li>`).join('')}</ul>`;
@@ -84,14 +89,27 @@ let toastT; function toast(m) { const t = $('#toast'); t.textContent = m; t.clas
 // ---------- find ----------
 function byLight(ev) { return SCENES.filter(s => s.L).map(s => ({ s, d: Math.abs(baseEv(s) - ev) })).sort((a, b) => a.d - b.d || a.s.num - b.s.num).slice(0, 6).map(x => x.s); }
 function findBody() {
-  if (query.trim()) { const l = search(query); return `<div class="pad">${l.length ? `<p class="small">${l.length} match${l.length > 1 ? 'es' : ''}</p>${rows(l)}` : `<div class="note"><b>Nothing matches “${esc(query)}”</b>Try a simpler word such as night, sport or water, or use the light slider.</div>`}</div>`; }
-  return `<section class="sky hero" id="hero"></section><div class="pad"><h2>Suits this light</h2><div id="suits"></div>
-${gearSeen ? '' : `<div class="note row sp"><span style="flex:1 1 200px"><b>Make it fit your camera</b>Settings assume full frame until you say otherwise.</span><a class="go" href="#gear">Set my gear</a></div>`}
-${installed || framed || tipGone ? '' : `<div class="note row sp"><span style="flex:1 1 200px"><b>Keep it on your Home Screen</b>It works without a signal there.</span><span class="row"><a class="go" href="#install">Show me how</a><button class="ib" data-a="tipGone" aria-label="Hide this tip">${I.x}</button></span></div>`}
-<h2>Browse all 120</h2><div class="cats">${CATS.map(([id, n]) => { const e = { land: 14, sky: -5, city: 5, people: 12.5, family: 11, event: 7, sport: 14.7, wild: 12, close: 13, water: 10, travel: 15.5, studio: 9 }[id]; return `<a href="#cat-${id}" style="${look.art === 'sky' ? `${swatch(e)};color:${inkOn(e)}` : 'background:var(--panel);color:var(--ink)'}">${n}</a>`; }).join('')}</div></div>`;
+  if (query.trim()) { const l = search(query); return `<div class="pad">${l.length ? `<p class="small">${l.length} match${l.length > 1 ? 'es' : ''}</p>${rows(l)}` : `<div class="note"><b>Nothing matches “${esc(query)}”</b>Try a simpler word such as night, sport or water, or clear the search and pick a type of photo.</div>`}</div>`; }
+  return `<div class="pad"><div class="cats">${TYPES.map(tile).join('')}</div>
+<a class="lightlink" href="#light"><span><b>Start from the light instead</b><small>Say how bright it is and see what suits</small></span>${I.next}</a>
+${installed || framed || tipGone ? '' : `<div class="note row sp"><span style="flex:1 1 200px"><b>Keep it on your Home Screen</b>It works without a signal there.</span><span class="row"><a class="go" href="#install">Show me how</a><button class="ib" data-a="tipGone" aria-label="Hide this tip">${I.x}</button></span></div>`}</div>`;
 }
+// The types of photo, most common first: category, typical light for its picture, examples.
+const TYPES = [
+  ['people', 12.5, 'Faces, groups, flash'], ['land', 13, 'Sunsets, forests, snow'], ['family', 11, 'Kids, babies, dogs'], ['sport', 14.7, 'Football, cycling, surf'],
+  ['event', 7, 'Concerts, weddings'], ['wild', 12, 'Birds, safari, zoo'], ['city', 5, 'Streets, neon, skylines'], ['sky', -5, 'Milky Way, Moon, aurora'],
+  ['close', 13, 'Flowers, insects'], ['travel', 15.5, 'Streets, landmarks'], ['water', 10, 'Waterfalls, waves'], ['studio', 9, 'Meals, items, homes'],
+];
+function tile([id, ev, eg]) {
+  const name = CATS.find(c => c[0] === id)[1], pic = look.art === 'sky';
+  const art = pic ? sky(ev, 't-' + id, true, id, true) : `<svg class="fig" viewBox="176 96 180 180" aria-hidden="true">${red ? SHAPES[id].replace(/#fff|#ffd98a/g, '#a00') : SHAPES[id]}</svg>`;
+  return `<a href="#cat-${id}"${pic ? ` class="pic" style="background-color:${tone(ev - 2, .22)};color:${red ? '#ff8078' : '#fff'}"` : ''}>${art}<span><b>${name}</b><small>${eg}</small></span></a>`;
+}
+// A second way in, for when the light is the starting point.
+const viewLight = () => `<div class="top pad"><span class="row" style="flex-wrap:nowrap"><button class="ib" style="background:var(--panel)" data-a="back" aria-label="Back">${I.back}</button><h1 style="font-size:28px">Start from the light</h1></span></div><section class="sky hero" id="hero"></section><div class="pad"><h2>Suits this light</h2><div id="suits"></div></div>`;
 function paintHero() {
   const h = $('#hero'); if (!h) return;
+  if (dial == null) { const t = new Date().getHours(); dial = t >= 9 && t < 16 ? 14 : t >= 7 && t < 18 ? 12 : t >= 6 && t < 20 ? 9 : 6; }
   if (!$('#dial')) h.innerHTML = `<span id="art" style="display:contents"></span><div class="hd pad"><h2>How bright is it?</h2><span class="ev" id="ev"></span></div><div class="ft pad"><p id="dn"></p><input type="range" id="dial" min="-6" max="16" step="0.5" value="${dial}" aria-label="Light level"><div class="ends"><span>Starlight</span><span>Snow in sun</span></div></div>`;
   const isSky = look.art === 'sky', evTxt = String(dial).replace('-', '−');
   if (isSky) { h.style.setProperty('--si', inkOn(dial - 1)); h.style.background = tone(dial - 2, .3); h.style.setProperty('--gi', red ? '#ff8078' : '#fff'); h.style.setProperty('--trk', red ? '#700' : '#ffffff8c'); }
@@ -99,9 +117,31 @@ function paintHero() {
   $('#art').innerHTML = art(dial, 'g1'); $('#dn').textContent = look.id === 'plate' || look.id === 'poster' ? dialName(dial) : `${dialName(dial)} (EV ${evTxt})`; $('#dial').setAttribute('aria-valuetext', dialName(dial));
   $('#suits').innerHTML = rows(byLight(dial));
 }
+// ---------- look, camera and lens choosers ----------
+const CUT = { ff: 'Full frame', apsc: 'APS-C', canon: 'APS-C', mft: 'Micro Four Thirds', one: '1-inch' };
+const camName = () => cameraOf(gear)?.id;
+const camShort = c => c && c.name.replace(/^EOS |^Lumix |^OM-D /, '').replace(/,.*| \(.*/, '').replace('Mark ', ''), lensShort = l => l && `${l.min}${l.max > l.min ? '-' + l.max : 'mm'} f/${l.wide}`;
+const setup = () => `<nav class="setup" aria-label="Look, camera and lens">${[['look', 'Look', look.name], ['cam', 'Camera', camShort(cameraOf(gear)) || 'Choose'], ['lens', 'Lens', lensShort(lensOf(gear)) || 'Choose']].map(([k, n, v]) => `<button id="set-${k}" data-a="open" data-v="${k}" aria-haspopup="dialog"><small>${n}</small><b>${esc(v)}</b></button>`).join('')}</nav>`;
+let picking = null, pickQ = '';
+const lensSub = l => `${l.min === l.max ? 'Prime' : 'Zoom'}${l.macro ? ', macro' : ''}${l.stab ? ', stabilised' : ''}${l.small && !cameraOf(gear) ? ', smaller sensors' : ''}`;
+function pickList() {
+  const cam = cameraOf(gear); if (picking === 'lens' && cam?.lens) return `<p class="none"><b>${esc(cam.lens.name)}</b><br>The ${esc(cam.id)} has a fixed lens, and settings already use it.</p>`;
+  const isCam = picking === 'cam', on = isCam ? gear.cam : gear.lens, groups = new Map();
+  const put = (g, x) => groups.has(g) ? groups.get(g).push(x) : groups.set(g, [x]);
+  if (isCam) findKit(CAMERAS, pickQ).forEach(c => put(c.maker, c));
+  else for (const want of [1, 2]) findKit(LENSES, pickQ).filter(l => fits(cam, l) === want).forEach(l => put(l.maker + (want === 2 ? ', with an adapter' : ''), l));
+  const item = (id, name, sub) => `<li><button data-a="pick" data-v="${esc(id)}" aria-pressed="${id === (on || '')}"><span><b>${esc(name)}</b><small>${sub}</small></span>${id === (on || '') ? I.tick : ''}</button></li>`;
+  const none = `<ul>${isCam ? item('', 'Not listed', 'Enter the sensor and limits yourself in Gear') : item('', 'No particular lens', 'Use the widest apertures set in Gear')}</ul>`;
+  const found = [...groups].map(([g, l]) => `<h3>${esc(g)}</h3><ul>${l.map(x => item(x.id, x.name, isCam ? `${CUT[x.sensor]}, ${x.mp} MP${x.lens ? ', built-in lens' : ''}` : lensSub(x))).join('')}</ul>`).join('');
+  return found ? (pickQ ? '' : none) + found : `<p class="none">No ${isCam ? 'camera' : 'lens'} here matches that.</p>${none}`;
+}
+function paintPick() {
+  const cam = cameraOf(gear), t = { look: 'Look', cam: 'Camera', lens: 'Lens' }[picking];
+  $('#pick').innerHTML = `<div class="ph"><h2 id="pickT" tabindex="-1" autofocus>${t}</h2><button class="ib" data-a="shut" aria-label="Close">${I.x}</button></div>${picking === 'look' || (picking === 'lens' && cam?.lens) ? '' : `<div class="find">${I.find}<input id="pq" type="search" placeholder="${picking === 'cam' ? 'a7 IV, R6, X-T5' : '24-70, 50 1.8, macro'}" aria-label="Search ${t.toLowerCase()}s" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></div>${picking === 'lens' && cam ? `<p class="small">Lenses that fit the ${esc(cam.id)}</p>` : ''}`}<div class="pl" id="pl">${picking === 'look' ? picker('p') : pickList()}</div>`;
+}
+
 function viewFind() {
-  if (dial == null) { const h = new Date().getHours(); dial = h >= 9 && h < 16 ? 14 : h >= 7 && h < 18 ? 12 : h >= 6 && h < 20 ? 9 : 6; }
-  return `${topbar('Fieldstop')}<div class="pad"><div class="find">${I.find}<input id="q" type="search" placeholder="Sunset, concert, kids running" aria-label="Search situations" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" value="${esc(query)}"><button data-a="clear" id="clear" aria-label="Clear search" ${query ? '' : 'hidden'}>${I.x}</button></div></div><div id="body">${findBody()}</div>`;
+  return `${topbar('Fieldstop')}<div class="pad">${setup()}<h2 class="ask">What are you photographing?</h2><div class="find">${I.find}<input id="q" type="search" placeholder="Sunset, concert, kids running" aria-label="Search situations" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" enterkeyhint="search" value="${esc(query)}"><button data-a="clear" id="clear" aria-label="Clear search" ${query ? '' : 'hidden'}>${I.x}</button></div></div><div id="body">${findBody()}</div>`;
 }
 
 // ---------- scene card ----------
@@ -124,9 +164,16 @@ function cardOut() {
   if (r.notes.includes('tripod')) notes.push(['Too slow to hold by hand', 'Use a tripod or rest the camera on something solid.']);
   if (r.limit === 'hand' && s.k === 'f') notes.push(['Shutter raised for camera shake', 'This focal length needs a faster speed than the subject does.']);
   if (s.L && r.t < 1 / 60 && (s.cat === 'event' || s.cat === 'sport') && s.L[st.li][1] <= 10) notes.push(['Watch for banding under LED lights', `Turn on anti-flicker, or try 1/${gear.mains * 2} or 1/${gear.mains} if the action allows.`, 1]);
+  const L = lensOf(gear);
+  if (L && s.k !== 'x') {
+    const want = Math.round(s.eq / crop()), top = L.max * crop(), low = L.min * crop();
+    if (top < s.eq * .8) notes.push([`Your lens stops at ${L.max} mm`, `This usually suits about ${want} mm. Move closer or crop afterwards.`, 1]);
+    if (low > s.eq * 1.25) notes.push([`Your lens starts at ${L.min} mm`, `This usually suits about ${want} mm. Step back, or take several frames and join them.`, 1]);
+  }
+  if (L && s.l === 'm' && !L.macro) notes.push(['This is not a macro lens', 'It may not focus close enough. Check its closest focusing distance, or add an extension tube.', 1]);
   const spName = s.k === 'f' ? 'Subject' : 'Movement';
-  const why = { light: 'The light sets the shutter at base ISO.', hand: `The shutter is held at ${sh} so your hands do not blur it at ${st.eq} mm.`, subject: `The shutter is held at ${sh} to keep the subject sharp.`, stars: `Longer than ${sh} and stars become short lines on your sensor.`, blur: `The shutter is chosen for the look of the blur.`, camera: 'The shutter stops at 30 s, the longest most cameras time themselves.', burst: 'Aperture and ISO set brightness here, because the light is a brief burst.' }[r.limit];
-  const eqs = s.k === 'x' || r.nd || s.k === 's' ? [] : equivalents(r);
+  const why = { light: 'The light sets the shutter at base ISO.', hand: `The shutter is held at ${sh} so your hands do not blur it at ${mm(st.eq)}.`, subject: `The shutter is held at ${sh} to keep the subject sharp.`, stars: `Longer than ${sh} and stars become short lines on your sensor.`, blur: `The shutter is chosen for the look of the blur.`, camera: 'The shutter stops at 30 s, the longest most cameras time themselves.', burst: 'Aperture and ISO set brightness here, because the light is a brief burst.' }[r.limit];
+  const eqs = s.k === 'x' || r.nd || s.k === 's' ? [] : equivalents(r, gear, gearFor(gear, s, st.eq)[s.l]);
   return `<dl class="big pad"><div><dt>Aperture</dt><dd>${fmtAperture(r.n)}</dd></div><div><dt>Shutter</dt><dd${r.tLabel ? ' class="l"' : ''}>${sh}</dd></div><div><dt>ISO</dt><dd>${r.iso}</dd></div></dl>
 ${look.id === 'plate' && (s.L || s.sp) ? `<div class="dials pad">${s.L ? dialCtl('Light', 'li', s.L.map(l => l[0]), st.li) : ''}${s.sp ? dialCtl(spName, 'sp', s.sp.map(l => l[0]), st.sp) : ''}</div>` : ''}<div class="pad"><div class="meter">${meter(-r.under)}</div><p class="mode">${modeText(s, r)}</p>${notes.map(n => `<div class="note${n[2] ? '' : ' w'}"><b>${n[0]}</b>${n[1]}</div>`).join('')}</div>`
     + `<template id="more"><p>${why}</p>${eqs.length > 1 ? `<p style="margin:10px 0 8px">These give the same brightness. Left has less depth in focus, right has more.</p><div class="eq">${eqs.map(e => `<div${e.here ? ' class="on"' : ''}>${fmtAperture(e.n)}<br>${fmtShutter(e.t)}</div>`).join('')}</div>` : ''}</template>`;
@@ -146,7 +193,7 @@ function viewCard(s) {
 ${s.L ? `<div class="ctl">${look.id === 'plate' ? '' : `<p>Light</p>${chips('li', s.L.map(l => l[0]), st.li)}`}<div class="row sp" style="margin-top:10px"><span>Fine tune</span><span class="small" id="fineV"></span></div><input type="range" id="fine" min="-3" max="3" step="0.33333" value="${st.off}" aria-label="Fine tune light in stops"></div>` : ''}
 ${s.sp && look.id !== 'plate' ? `<div class="ctl"><p>${spName}</p>${chips('sp', s.sp.map(l => l[0]), st.sp)}</div>` : ''}
 ${s.k === 'x' || s.pan ? '' : `<div class="ctl"><p>Support</p>${chips('tr', ['Handheld', 'Tripod'], +st.tripod)}</div>`}
-<div class="ctl">${stepper('Aperture', 'ap', fmtAperture(r.n))}${s.k === 'x' ? '' : stepper(`Focal length${gear.sensor === 'ff' ? '' : ' (full-frame equivalent)'}`, 'fo', st.eq + ' mm')}</div>
+<div class="ctl">${stepper('Aperture', 'ap', fmtAperture(r.n))}${s.k === 'x' ? '' : stepper(`Focal length${gear.sensor === 'ff' || lensOf(gear) ? '' : ' (full-frame equivalent)'}`, 'fo', mm(st.eq))}</div>
 <button class="pill" id="reset" data-a="reset" style="margin-top:12px" hidden>Reset to starting point</button>
 <h2>How to shoot it</h2><ol class="how">${s.st.map(x => `<li>${esc(x)}</li>`).join('')}</ol>
 <div class="note"><b>Tip</b>${esc(s.tip)}</div><div class="note"><b>Common mistake</b>${esc(s.no)}</div>
@@ -179,7 +226,7 @@ function viewTools() {
     exp: () => `<p>Change aperture or ISO and keep the same brightness.</p><h2>Settings that work now</h2>${sel('Aperture', 't-en', APERTURES, T.en, fmtAperture)}${sel('Shutter', 't-et', SHUTTERS, T.et, fmtShutter)}${sel('ISO', 't-ei', ISOS, T.ei, String)}<h2>What you want instead</h2>${sel('Aperture', 't-tn', APERTURES, T.tn, fmtAperture)}${sel('ISO', 't-ti', ISOS, T.ti, String)}`,
   };
   if (!F[tool]) tool = 'stars';
-  return `${topbar('Tools')}<div class="pad"><div class="chips" style="margin-bottom:18px">${tabs.map(([id, n]) => `<button class="pill" id="tool-${id}" data-a="tool" data-v="${id}" aria-pressed="${id === tool}">${n}</button>`).join('')}</div>${F[tool]()}<div class="res" id="res" aria-live="polite">${toolRes()}</div><p class="small" style="margin-top:12px">Using ${SENSORS[gear.sensor].name}, ${gear.mp} MP. <a href="#gear">Change</a></p></div>`;
+  return `${topbar('Tools')}<div class="pad"><div class="chips" style="margin-bottom:18px">${tabs.map(([id, n]) => `<button class="pill" id="tool-${id}" data-a="tool" data-v="${id}" aria-pressed="${id === tool}">${n}</button>`).join('')}</div>${F[tool]()}<div class="res" id="res" aria-live="polite">${toolRes()}</div><p class="small" style="margin-top:12px">Using ${esc(camName() || SENSORS[gear.sensor].name)}, ${gear.mp} MP. <a href="#gear">Change</a></p></div>`;
 }
 function tick() {
   if (!timer) return; const left = (timer.end - Date.now()) / 1000, e = $('#ndT');
@@ -204,17 +251,21 @@ const MINI = {
   trail: '<path fill="#eaf0de" d="M0 0h120v80H0z"/><path fill="#cfdfb8" d="M0 0h120v46H0z"/><g fill="none" stroke="#7d9a63"><ellipse cx="78" cy="18" rx="10" ry="6"/><ellipse cx="76" cy="20" rx="24" ry="14"/><ellipse cx="72" cy="22" rx="42" ry="22"/></g><path d="M10 40q20-20 40-16t28-8" stroke="#c8402c" stroke-width="2" fill="none" stroke-dasharray="4 3"/><g fill="#1b3527" font-size="14" font-weight="700"><text x="8" y="67">f/11</text><text x="46" y="67">1/30</text><text x="88" y="67">100</text></g>',
   quiet: '<path fill="#f2f2f7" d="M0 0h120v80H0z"/><rect x="8" y="10" width="104" height="60" rx="8" fill="#fff"/><path d="M14 30h98M14 50h98" stroke="#dadae0"/><g fill="#111" font-size="11"><text x="14" y="24">Aperture</text><text x="14" y="44">Shutter</text><text x="14" y="64">ISO</text><g font-weight="700" text-anchor="end"><text x="106" y="24">f/11</text><text x="106" y="44">1/30</text><text x="106" y="64">100</text></g></g>',
 };
-const picker = () => `<h2>Look</h2><div class="looks">${LOOKS.map(l => `<button id="look-${l.id}" data-a="look" data-v="${l.id}" aria-pressed="${l === look}"><svg viewBox="0 0 120 80" aria-hidden="true">${MINI[l.id]}</svg><b>${l.name}</b><small>${l.note}</small></button>`).join('')}</div>`;
+const picker = (pre = '') => `<div class="looks">${LOOKS.map(l => `<button id="${pre}look-${l.id}" data-a="look" data-v="${l.id}" aria-pressed="${l === look}"><svg viewBox="0 0 120 80" aria-hidden="true">${MINI[l.id]}</svg><b>${l.name}</b><small>${l.note}</small></button>`).join('')}</div>`;
 
 // ---------- gear ----------
 function viewGear() {
   const g = (label, k, list, f) => `<label class="fld"><span>${label}</span><select id="g-${k}" data-g="${k}">${list.map(v => `<option value="${v}" ${String(v) === String(gear[k]) ? 'selected' : ''}>${f(v)}</option>`).join('')}</select></label>`;
+  const cam = cameraOf(gear), L = lensOf(gear), row = (k, n, v) => `<button class="fld pickrow" id="gear-${k}" data-a="open" data-v="${k}" aria-haspopup="dialog"><span>${n}</span><b>${esc(v || 'Choose')}</b></button>`;
   const wide = [1, 1.2, 1.4, 1.8, 2, 2.8, 3.5, 4, 4.5, 5.6, 6.3, 7.1, 8, 11];
   return `${topbar('Gear')}<div class="pad"><p>Every card and calculator uses these. Saved on this device only.</p>
-${picker()}
-<h2>Camera</h2>${g('Sensor', 'sensor', Object.keys(SENSORS), k => SENSORS[k].name)}${g('Megapixels', 'mp', [12, 16, 20, 24, 26, 33, 40, 45, 50, 61, 100], v => v)}${g('Highest ISO you accept', 'isoMax', [1600, 3200, 6400, 12800, 25600], v => v)}${g('Fastest shutter', 'tFast', [2000, 4000, 8000], v => '1/' + v)}${g('Stabilisation', 'stab', [0, 1, 2, 3, 4, 5, 6], v => v ? `${v} stop${v > 1 ? 's' : ''}` : 'None')}
-<h2>Widest aperture of your lenses</h2>${g('Wide, under 35 mm', 'w', wide, fmtAperture)}${g('Everyday, 35 to 105 mm', 'n', wide, fmtAperture)}${g('Telephoto', 't', wide, fmtAperture)}${g('Macro', 'm', wide, fmtAperture)}
-<p class="small" style="margin-top:10px">Zoom marked f/3.5–5.6? Use the larger number for the long end.</p>
+<h2>Look</h2>${picker()}
+<h2>Camera</h2>${row('cam', 'Model', cam?.id)}
+${cam ? `<p class="small sum">${CUT[cam.sensor]}, ${cam.mp} MP, 1/${cam.tFast} fastest shutter${cam.tOpen ? ` (1/${cam.tOpen} below f/${cam.openTo})` : ''}${cam.isoMin !== 100 ? `, ISO ${cam.isoMin} lowest` : ''}, ${cam.ibis ? 'stabilised' : 'no stabilisation'} body</p>` : `${g('Sensor', 'sensor', Object.keys(SENSORS), k => SENSORS[k].name)}${g('Megapixels', 'mp', [...new Set([12, 16, 20, 24, 26, 33, 40, 45, 50, 61, 100, gear.mp])].sort((a, b) => a - b), v => v)}${g('Fastest shutter', 'tFast', [...new Set([2000, 4000, 8000, gear.tFast])].sort((a, b) => a - b), v => '1/' + v)}`}
+<h2>Lens</h2>${cam?.lens ? `<p>${esc(cam.lens.name)}</p>` : row('lens', 'Model', L?.id)}
+${L ? `<p class="small sum">Every card now uses this lens: its focal lengths, its widest aperture${L.stab ? ' and its stabilisation' : ''}.</p>` : `<p class="small sum">Or set the widest aperture for each type of lens you own.</p>${g('Wide, under 35 mm', 'w', wide, fmtAperture)}${g('Everyday, 35 to 105 mm', 'n', wide, fmtAperture)}${g('Telephoto', 't', wide, fmtAperture)}${g('Macro', 'm', wide, fmtAperture)}<p class="small" style="margin-top:10px">Zoom marked f/3.5–5.6? Use the larger number for the long end.</p>`}
+<h2>Your limits</h2>${g('Highest ISO you accept', 'isoMax', [1600, 3200, 6400, 12800, 25600], v => v)}${g('Stabilisation', 'stab', [0, 1, 2, 3, 4, 5, 6], v => v ? `${v} stop${v > 1 ? 's' : ''}` : 'None')}
+<p class="small" style="margin-top:10px">Choosing a camera or lens sets a cautious stabilisation figure. Raise it if your hands are steady.</p>
 <h2>Region</h2>${g('Distances', 'units', ['m', 'ft'], v => v === 'm' ? 'Metres' : 'Feet')}${g('Mains power', 'mains', [50, 60], v => v === 50 ? '50 Hz (Europe, most of world)' : '60 Hz (Americas)')}
 <button class="pill" data-a="gearReset" id="gearReset" style="margin-top:16px">Restore defaults</button>
 ${installed ? '' : `<h2>Put it on your Home Screen</h2><p>It opens full screen, like an app, and works without a signal.</p><a class="go" href="#install" style="margin-top:12px">Show me how</a>`}
@@ -253,21 +304,22 @@ const scrolls = {}; let route = null, internal = 0;
 function tabsBar(on) { $('#tabs').innerHTML = [['find', '#find', 'Find', I.find], ['saved', '#saved', 'Saved', I.star], ['tools', '#tools', 'Tools', I.tools], ['gear', '#gear', 'Gear', I.gear]].map(([k, h, n, i]) => `<a href="${h}" ${k === on ? 'aria-current="page"' : ''}>${i}${n}</a>`).join(''); }
 function render(keep) {
   const h = decodeURIComponent(location.hash.slice(1)) || 'find', v = $('#view'), focus = keep && document.activeElement?.id;
-  if (!keep) { route = h; if (h === 'gear' && !gearSeen) { gearSeen = true; save('gearSeen', true); } }
+  if (!keep) { route = h; }
   let tab = 'find', title = 'Fieldstop camera settings';
   if (byId[h]) { v.innerHTML = viewCard(byId[h]); paintCard(); title = byId[h].name + ' settings'; }
   else if (h === 'saved') { tab = h; v.innerHTML = `${topbar('Saved')}<div class="pad">${saved.length ? rows(saved.map(id => byId[id])) : `<div class="note"><b>No saved cards yet</b>Tap the star on any situation to keep it here for your next shoot.</div>`}</div>`; }
   else if (h === 'tools') { tab = h; v.innerHTML = viewTools(); }
   else if (h === 'gear') { tab = h; v.innerHTML = viewGear(); }
+  else if (h === 'light') { v.innerHTML = viewLight(); paintHero(); title = 'Start from the light'; }
   else if (h === 'install') { tab = 'gear'; v.innerHTML = viewInstall(); title = 'Add Fieldstop to your Home Screen'; }
   else if (h.startsWith('cat-') && CATS.some(c => 'cat-' + c[0] === h)) { const c = CATS.find(c => 'cat-' + c[0] === h); v.innerHTML = `<div class="top pad"><span class="row" style="flex-wrap:nowrap"><button class="ib" style="background:var(--panel)" data-a="back" aria-label="Back">${I.back}</button><h1 style="font-size:28px">${c[1]}</h1></span></div><div class="pad">${rows(SCENES.filter(s => s.cat === c[0]))}</div>`; }
-  else { v.innerHTML = viewFind(); paintHero(); }
+  else v.innerHTML = viewFind();
   document.title = title; tabsBar(tab);
   if (focus) document.getElementById(focus)?.focus({ preventScroll: true });
   if (!keep) { scrollTo(0, scrolls[h] || 0); }
 }
 let goingBack = false, lastY = 0; addEventListener('scroll', () => { lastY = scrollY; if (route) scrolls[route] = lastY; }, { passive: true });
-addEventListener('hashchange', () => { internal++; const h = location.hash.slice(1); if (byId[h] || h.startsWith('cat-')) { if (!goingBack) scrolls[h] = 0; } goingBack = false; render(); });
+addEventListener('hashchange', () => { internal++; const h = location.hash.slice(1); if (byId[h] || h === 'light' || h.startsWith('cat-')) { if (!goingBack) scrolls[h] = 0; } goingBack = false; render(); });
 
 function setLook() {
   root.dataset.look = look.id; root.toggleAttribute('data-red', red);
@@ -276,7 +328,13 @@ function setLook() {
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => setLook());
 const ACT = {
   tipGone() { tipGone = true; save('tipGone', true); render(true); },
-  look(id) { look = LOOKS.find(l => l.id === id); save('look', id); setLook(); render(true); },
+  look(id, el) { look = LOOKS.find(l => l.id === id); save('look', id); setLook(); if (el.closest('#pick')) ACT.shut(); render(true); },
+  open(k) { picking = k; pickQ = ''; paintPick(); const d = $('#pick'); d.showModal(); document.documentElement.classList.add('picking'); d.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'center' }); },
+  shut() { $('#pick').close(); },
+  pick(id) {
+    const was = gear.lens; gear = picking === 'cam' ? pickCamera(gear, id) : pickLens(gear, id); save('gear', gear); cur = null; ACT.shut(); render(true);
+    toast(picking === 'cam' && was && !gear.lens ? 'Camera set. Your lens does not fit it, so choose another.' : id ? 'Settings now match your gear' : 'Saved');
+  },
   dial(a, el, e) { // e.detail is 0 for keyboard and screen reader activation
     const n = (a === 'li' ? cur.L : cur.sp).length, b = el.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2;
     let i = ((a === 'li' ? st.li : st.sp) + 1) % n;
@@ -285,27 +343,38 @@ const ACT = {
   },
   fav(id, el) { const on = saved.includes(id); saved = on ? saved.filter(x => x !== id) : [id, ...saved]; save('saved', saved); if (location.hash === '#saved') return render(true); el.setAttribute('aria-pressed', !on); toast(on ? 'Removed from saved' : 'Saved'); },
   red() { red = !red; save('red', red); setLook(); render(true); },
-  clear() { query = ''; $('#q').value = ''; $('#clear').hidden = true; $('#body').innerHTML = findBody(); paintHero(); $('#q').focus(); },
+  clear() { query = ''; $('#q').value = ''; $('#clear').hidden = true; $('#body').innerHTML = findBody(); $('#q').focus(); },
   back() { goingBack = true; if (internal) history.back(); else location.hash = '#find'; },
   li(v) { st.li = +v; st.off = 0; render(true); }, sp(v) { st.sp = +v; render(true); }, tr(v) { st.tripod = v === '1'; render(true); },
-  ap(v) { const r = run(cur, st), i = APERTURES.indexOf(nearestAperture(r.n)) + +v, w = gear[cur.l]; const n = APERTURES[i]; if (!n || n < w - .01) return toast(`Your lens opens to ${fmtAperture(w)}. Change it in Gear.`); st.n = n; render(true); },
-  fo(v) { const F = [12, 14, 16, 18, 20, 24, 28, 35, 50, 70, 85, 100, 135, 150, 200, 300, 400, 500, 600, 800], i = F.indexOf(st.eq) + +v; if (F[i]) { st.eq = F[i]; render(true); } },
+  ap(v) { const r = run(cur, st), i = APERTURES.indexOf(nearestAperture(r.n)) + +v, w = gearFor(gear, cur, st.eq)[cur.l]; const n = APERTURES[i]; if (!n || n < w - .01) return toast(`Your lens opens to ${fmtAperture(nearestAperture(w))} here.`); st.n = n; render(true); },
+  fo(v) {
+    const L = lensOf(gear), c = crop(), F = [12, 14, 16, 18, 20, 24, 28, 35, 50, 70, 85, 100, 135, 150, 200, 300, 400, 500, 600, 800];
+    const marks = L ? [L.min, ...F.filter(f => f > L.min && f < L.max), ...(L.max > L.min ? [L.max] : [])].map(f => f * c) : F;
+    const to = +v > 0 ? marks.find(f => f > st.eq + .05) : marks.filter(f => f < st.eq - .05).pop();
+    if (to) { st.eq = to; render(true); } else if (L) toast(L.min === L.max ? `This lens is fixed at ${L.min} mm` : `This lens covers ${L.min} to ${L.max} mm`);
+  },
   reset() { st = fresh(cur); render(true); },
   async share() { const r = run(cur, st), text = `${cur.name}: ${fmtAperture(r.n)}, ${r.tLabel || fmtShutter(r.t)}, ISO ${r.iso}${r.nd ? `, ND ${stopsTxt(r.nd)}` : ''}`; try { if (navigator.share && window.self === window.top) await navigator.share({ title: cur.name, text, url: location.href }); else { await navigator.clipboard.writeText(text); toast('Settings copied'); } } catch (e) { if (e.name !== 'AbortError') toast('Could not share from here'); } },
   tool(v) { tool = v; save('tool', v); render(true); },
   timer() { timer ? stopTimer() : startTimer(); $('#res').innerHTML = toolRes(); },
-  gearReset() { gear = { ...DEFAULT_GEAR }; save('gear', gear); render(true); toast('Defaults restored'); },
+  gearReset() { gear = { ...DEFAULT_GEAR }; save('gear', gear); cur = null; render(true); toast('Defaults restored'); },
 };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) ACT[b.dataset.a](b.dataset.v, b, e); });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'q') { query = t.value; $('#clear').hidden = !query; $('#body').innerHTML = findBody(); paintHero(); }
+  if (t.id === 'q') { query = t.value; $('#clear').hidden = !query; $('#body').innerHTML = findBody(); }
+  else if (t.id === 'pq') { pickQ = t.value; $('#pl').innerHTML = pickList(); $('#pl').scrollTop = 0; }
   else if (t.id === 'dial') { dial = +t.value; paintHero(); }
   else if (t.id === 'fine') { st.off = Math.round(t.value * 3) / 3; paintCard(); const r = run(cur, st); $('#ap-dn').nextElementSibling.textContent = fmtAperture(r.n); }
-  else if (t.dataset.g) { const k = t.dataset.g; gear[k] = k === 'sensor' || k === 'units' ? t.value : +t.value; save('gear', gear); toast('Saved'); }
+  else if (t.dataset.g) { const k = t.dataset.g; gear[k] = k === 'sensor' || k === 'units' ? t.value : +t.value; if (k === 'sensor') cur = null; save('gear', gear); toast('Saved'); }
   else if (t.dataset.t) { const v = +t.value; if (!(v > 0)) { $('#res').innerHTML = '<p>Enter a number above zero.</p>'; return; } T[t.dataset.t] = v; save('tools', T); stopTimer(); $('#res').innerHTML = toolRes(); }
 });
-document.addEventListener('keydown', e => { if (e.target.id === 'q' && e.key === 'Enter') e.target.blur(); });
+document.addEventListener('keydown', e => { if (/^p?q$/.test(e.target.id) && e.key === 'Enter') e.target.blur(); });
+
+$('#pick').addEventListener('close', () => document.documentElement.classList.remove('picking'));
+$('#pick').addEventListener('click', e => { if (e.target.id === 'pick') ACT.shut(); }); // tap outside
+// Keep the end of a list reachable above the on-screen keyboard.
+window.visualViewport?.addEventListener('resize', () => root.style.setProperty('--kb', Math.max(0, Math.round(innerHeight - visualViewport.height)) + 'px'));
 
 setLook(); render();
 if ('serviceWorker' in navigator && window.self === window.top && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
