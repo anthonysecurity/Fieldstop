@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fieldstop camera settings</title>
+<meta name="claude:search" content="A phone-first photography app that gives camera settings for 120 shooting situations. Pick a scene and the light, and it works out aperture, shutter speed and ISO for your camera. Includes star, ND filter, depth of field and exposure calculators, seven looks to choose from and a red night mode. Also known as an exposure cheat sheet or camera settings guide.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Camera settings for 120 situations, worked out for your light and your gear.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fieldstop">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151218" media="(prefers-color-scheme: dark)">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="looks.css">
+</head>
+<body>
+<script>try{document.documentElement.dataset.look=JSON.parse(localStorage.getItem("fs.look"))||"big"}catch{document.documentElement.dataset.look="big"}</script>
+<main id="view" tabindex="-1"><p style="padding:80px 20px">Loading camera settings…</p></main>
+<nav id="tabs" aria-label="Main"></nav>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
