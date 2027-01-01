@@ -1,0 +1,59 @@
+name: Test and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+      - run: npm test
+      - name: Collect the app files
+        run: |
+          mkdir _site
+          cp *.html *.css *.js *.png manifest.webmanifest _site/
+      - name: Check every offline file is included
+        run: |
+          node -e '
+            const fs = require("fs");
+            const list = fs.readFileSync("sw.js", "utf8").match(/FILES = \[(.*?)\]/s)[1];
+            const files = [...list.matchAll(/\x27([^\x27]+)\x27/g)].map(m => m[1]).filter(f => f !== "./");
+            const missing = files.filter(f => !fs.existsSync("_site/" + f));
+            if (!files.length || missing.length) { console.error("Missing:", missing); process.exit(1); }
+            console.log(files.length + " offline files present");
+          '
+      - uses: actions/upload-pages-artifact@v5
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: _site
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

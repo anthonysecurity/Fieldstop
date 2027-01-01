@@ -12,6 +12,8 @@ Then open http://localhost:8791. Run the checks with `npm test` (Node 20 or late
 
 Upload this folder to any static host with HTTPS (Cloudflare Pages, Netlify, GitHub Pages, S3 with CloudFront). HTTPS is required for offline use. `test/`, `package.json` and this file are not needed on the host.
 
+Pushing to `main` runs the tests and, if they pass, deploys to GitHub Pages (`.github/workflows/pages.yml`). The repository's Pages source must be set to GitHub Actions.
+
 Each time you change a file, change `VERSION` in `sw.js`. Otherwise people who already visited keep the old copy.
 
 ## Put it on an iPhone
